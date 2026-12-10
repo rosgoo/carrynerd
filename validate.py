@@ -920,6 +920,29 @@ def brands_gone(payload, prev, rep, allowed, removed_gone=frozenset()):
                  f"still here")
 
 
+def held_back(payload, rep):
+    """Say which brands are being served from the last published catalogue.
+
+    hold_back.py runs before this and swaps a collapsed brand's rows for the
+    published ones, so the two checks above pass for it and the rest of the
+    catalogue ships. That is the point, and it is also a brand whose prices
+    have stopped moving while every signal here reads healthy — the fetch
+    succeeded, so freshness() has nothing to say. This is where it gets said.
+    """
+    held = (payload.get("meta") or {}).get("held_back") or {}
+    if not held:
+        return
+    rows = [f"{slug} ({h.get('published')} -> {h.get('fetched')}, "
+            f"{h.get('nights')} night(s), since {h.get('since')})"
+            for slug, h in sorted(held.items())]
+    rep.warn("held-back",
+             f"{len(held)} brand(s) collapsed in tonight's crawl and are "
+             f"published from the previous catalogue instead: "
+             f"{sample(rows, 8)}. Their prices are not moving. Fix the fetch "
+             f"or the classifier, or name the brand in --allow-brands-gone / "
+             f"raise --max-brand-drop for one run if the change is real.")
+
+
 def regression(payload, prev, rep, max_drop, max_coverage_drop):
     meta, pmeta = payload.get("meta") or {}, prev.get("meta") or {}
 
@@ -1022,6 +1045,7 @@ def main():
     currency(payload, rep, args.max_usd_median)
     swept_volume(payload, rep)
     density(payload, rep)
+    held_back(payload, rep)
 
     prev = baseline(args.baseline or None)
     if prev is None and args.require_baseline:
