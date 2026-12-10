@@ -96,7 +96,13 @@ permissions:
 concurrency:
   # Never let two nights overlap; the second would fight the first for the
   # commit and double-count price changes.
-  group: nightly
+  #
+  # Renamed from `nightly` on 2026-12-10. The first run after the schedule had
+  # been disabled for a month sat queued behind this group with no jobs created
+  # and no other run in any unfinished state, so whatever it was waiting on was
+  # not a run anyone could see or cancel. A group is only a name; a new one has
+  # nothing queued in front of it.
+  group: nightly-crawl
   cancel-in-progress: false
 
 env:
