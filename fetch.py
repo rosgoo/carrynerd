@@ -289,7 +289,7 @@ def fetch_brand(brand, pacer):
         result["note"] = note
         return result
 
-    products, page = [], 1
+    products, page, seen_ids = [], 1, set()
     while page <= MAX_PAGES:
         url = (f"https://{domain}{prefix}/products.json"
                f"?limit={PAGE_LIMIT}&page={page}"
@@ -335,11 +335,28 @@ def fetch_brand(brand, pacer):
             return result
 
         result["platform"] = "shopify"
+        # Only an empty page ends the feed. This used to stop at the first page
+        # shorter than PAGE_LIMIT as well, which saves a request and is wrong:
+        # Shopify cuts each page to `limit` rows first and drops the products
+        # it will not show afterwards, so a page comes back short with more
+        # behind it. Peak Design answered page 1 with 190 rows — 171 of them
+        # checkout bundles — and had 1,648 products across nine pages; the
+        # crawl read the 190, normalize.py rightly refused the bundles, the
+        # brand fell to zero bags and the gate refused every night from
+        # 2026-09-10 on. Eastpak (214 of ~490), Tropicfeel (241) and United by
+        # Blue (108) were being cut short the same way.
+        #
+        # The cost is one extra request per brand, the empty page that says so.
         if not batch:
             break
-        products.extend(batch)
-        if len(batch) < PAGE_LIMIT:
-            break
+        # Pages are offsets into a list that can move while it is being read,
+        # so a product published mid-crawl pushes one row onto the next page.
+        for product in batch:
+            pid = product.get("id")
+            if pid is not None and pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+            products.append(product)
         page += 1
 
     result["status"] = "ok"
@@ -1510,8 +1527,8 @@ def fetch_collections(brand, pacer):
                 else:
                     entry["accessory_votes"] += 1
                 seen += 1
-            if len(batch) < PAGE_LIMIT:
-                break
+            # No stop on a short page, for the reason given in fetch_brand: a
+            # short page is not the last one. The empty-page break above ends it.
             page += 1
         out["collections"].append(
             {"handle": handle, "category": category, "is_bag": is_bag,
