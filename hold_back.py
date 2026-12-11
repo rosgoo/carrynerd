@@ -20,8 +20,9 @@ an issue for, so it is a brand under repair rather than one quietly frozen.
 
 Two limits keep this from becoming a way to stop looking:
 
-  --max-held   More brands than this collapsing on one night is not several
-               stores changing at once, it is this pipeline. Nothing is held,
+  --max-held   More brands than this collapsing on one night (by default a
+               tenth of the roster) is not several stores changing at once, it
+               is this pipeline. Nothing is held,
                the catalogue is left as normalize.py wrote it, and the gate
                fails the way it always has.
   the name     A hold is per brand and by name in the log and the issue. The
@@ -48,7 +49,21 @@ BAGS = os.path.join(HERE, "data", "bags.json")
 
 # One or two brands breaking on the same night happens: a store replatforms, a
 # feed changes shape. Past a handful it is one cause, and the cause is ours.
+#
+# A tenth of the roster, and never fewer than five. Five flat was the first
+# guess and the first real night disproved it: the schedule had been off for
+# forty days, every raw/ cache had been evicted, and the nine brands that were
+# being served from a cached catalogue — retired sources, two fetches that have
+# failed for months, a page adapter that fills in over several nights — all
+# fell at once. Each of them is exactly the case this script exists for, and
+# the flat cap handed the whole night to the gate instead. Nine of 114 is a
+# bad night; a third of the roster is a broken pipeline, and that still stops.
 MAX_HELD = 5
+MAX_HELD_SHARE = 0.10
+
+
+def held_limit(brands, floor=MAX_HELD, share=MAX_HELD_SHARE):
+    return max(floor, int(brands * share))
 
 
 def by_brand(doc):
@@ -89,6 +104,8 @@ def hold(payload, prev, fail_drop, allowed, max_held, today):
     down = collapsed(now, before, fail_drop,
                      set(allowed) | removed_orphans(prev))
     meta = payload.setdefault("meta", {})
+    if max_held is None:
+        max_held = held_limit(len(before))
     if len(down) > max_held:
         meta.pop("held_back", None)
         return {}, sorted(down)
@@ -141,9 +158,11 @@ def main():
     ap.add_argument("--allow-brands-gone", default="",
                     help="comma-separated brand slugs that are meant to leave "
                          "or shrink on this run, and are not held")
-    ap.add_argument("--max-held", type=int, default=MAX_HELD,
+    ap.add_argument("--max-held", type=int, default=None,
                     help=f"hold nothing when more than this many brands "
-                         f"collapse at once (default {MAX_HELD})")
+                         f"collapse at once (default: "
+                         f"{MAX_HELD_SHARE:.0%} of the published brands, at "
+                         f"least {MAX_HELD})")
     args = ap.parse_args()
 
     try:
@@ -166,13 +185,18 @@ def main():
     held, refused = hold(payload, prev, args.max_brand_drop, allowed,
                          args.max_held, time.strftime("%Y-%m-%d", time.gmtime()))
 
-    summary = ""
+    summary, fresh = "", ""
     if refused:
         print(f"hold-back: {len(refused)} brands collapsed at once "
-              f"({', '.join(refused)}) — more than --max-held "
-              f"{args.max_held}, so nothing is held and the gate decides")
+              f"({', '.join(refused)}) — more than the limit, so nothing is "
+              f"held and the gate decides")
     elif held:
         summary = describe(held)
+        # Only the holds that began tonight are worth an issue comment. A brand
+        # held for a month is on the gate's warning every night; saying so on
+        # the issue every night as well is how a thread reaches 52 comments
+        # that nobody opens.
+        fresh = describe({s: h for s, h in held.items() if h["nights"] == 1})
         print(f"::warning::hold-back: serving the published rows for "
               f"{len(held)} brand(s) whose catalogue collapsed tonight: "
               f"{summary}")
@@ -188,6 +212,7 @@ def main():
     if out:
         with open(out, "a") as f:
             f.write(f"held={summary}\n")
+            f.write(f"new_held={fresh}\n")
     return 0
 
 

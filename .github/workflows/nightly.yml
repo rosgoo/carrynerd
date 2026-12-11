@@ -298,6 +298,7 @@ jobs:
     timeout-minutes: 330
     outputs:
       held: ${{ steps.hold.outputs.held }}
+      new_held: ${{ steps.hold.outputs.new_held }}
     steps:
       - uses: actions/checkout@v4
 
@@ -874,8 +875,10 @@ jobs:
   notify:
     needs: [fetch, assemble]
     # A held brand is the third reason to say something: the run is green and
-    # the catalogue published, and one brand's prices have stopped moving.
-    if: always() && (needs.fetch.result == 'failure' || needs.assemble.result == 'failure' || needs.assemble.outputs.held != '')
+    # the catalogue published, and one brand's prices have stopped moving. Said
+    # on the night a hold begins and not every night after; validate.py's
+    # warning carries the standing list.
+    if: always() && (needs.fetch.result == 'failure' || needs.assemble.result == 'failure' || needs.assemble.outputs.new_held != '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

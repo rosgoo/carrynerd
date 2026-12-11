@@ -199,7 +199,13 @@ def splits(bags, slugs, rep):
             groups.setdefault(bag["split_from"], []).append(bag)
         if bag.get("legacy_slug"):
             key = (bag["brand_slug"], bag["legacy_slug"])
-            if key in live:
+            # Its own permalink is not somebody else's. A model titled with one
+            # of its sizes — Boundary's "Arris Duffel Pack 45L", sold in 45L
+            # and more — splits into a child whose name, and so whose slug, is
+            # the old name exactly. The old address is that page; there is
+            # nothing to redirect and nothing shadowed, and catalog.js already
+            # emits no redirect for it.
+            if key in live and slugs.get(key) != [bag.get("id")]:
                 shadowed.append(f"{key[0]}/{key[1]} -> {bag['id']}")
 
     claimed = {pid: [b["id"] for b in group if b.get("legacy_slug")]
