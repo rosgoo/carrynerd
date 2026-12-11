@@ -7,6 +7,7 @@ import vercel from '@astrojs/vercel';
 import { indexablePaths, legacyRedirects } from './src/lib/catalog.js';
 import { hubPaths, indexableHubPaths } from './src/lib/hubs.js';
 import { lastmodByPath } from './src/lib/lastmod.js';
+import { indexNow } from './src/lib/indexnow.js';
 
 /* Make the adapter's redirects match the URLs this site actually publishes.
  *
@@ -68,6 +69,8 @@ function matchTrailingSlash() {
 // from data/bags.json, so `output: 'static'` is the default and the adapter is
 // here only for the handful of routes that opt out with `prerender = false`
 // (the alerts endpoints, which need a database connection at request time).
+const SITE = process.env.SITE_URL || 'https://carrynerd.com';
+
 export default defineConfig({
   // Canonical URLs, sitemap entries and JSON-LD all key off this. The env
   // override outlived the naming question it was added for: it now exists so
@@ -75,7 +78,7 @@ export default defineConfig({
   // DNS quarantine — see SITE_URL in .env.template.
   // `||` and not `??` — `.env` ships SITE_URL empty, and `??` keeps the empty
   // string, which fails the build with "site: Invalid url".
-  site: process.env.SITE_URL || 'https://carrynerd.com',
+  site: SITE,
   output: 'static',
   adapter: vercel(),
   // Model pages whose URL moved when a multi-size record became one entry per
@@ -135,7 +138,10 @@ export default defineConfig({
       const lastmod = lastmodByPath.get(new URL(item.url).pathname);
       return lastmod ? { ...item, lastmod } : item;
     },
-  }), matchTrailingSlash()],
+  }), matchTrailingSlash(),
+  // After the sitemap is written: the same night's changes, pushed to the
+  // engines that accept a push. See lib/indexnow.js.
+  indexNow(SITE)],
   build: { format: 'directory' },
   devToolbar: { enabled: false },
 });

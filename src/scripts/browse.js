@@ -789,7 +789,20 @@ async function render({ boot = false } = {}) {
     // of every model — degraded, but every bag is still reachable. Later on,
     // the results on screen are simply one filter out of date, which is worth
     // saying rather than pretending.
-    if (boot) out.replaceChildren(fallback);
+    if (boot) {
+      out.replaceChildren(fallback);
+      // The front page keeps its fallback in <noscript>, and with scripting on
+      // a <noscript> is one inert text node — so handing it back handed back
+      // nothing, and the page that has just failed showed an empty grid. That
+      // is not a rare case: robots.txt disallows /api/, so Google's renderer
+      // never completes this fetch and the home page it indexed was the empty
+      // one. Parse the markup the element is holding and put it in its place.
+      for (const ns of out.querySelectorAll("noscript")) {
+        const held = document.createElement("template");
+        held.innerHTML = ns.textContent;
+        ns.replaceWith(held.content);
+      }
+    }
     $("#count").textContent = boot
       ? "filters unavailable — showing all models"
       : "could not load that filter — showing the previous results";

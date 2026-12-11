@@ -13,6 +13,14 @@ export function GET({ site }) {
     // Coverage audit pages: same data, addressed to whoever maintains the
     // index. They carry noindex too — this only saves the crawl.
     'Disallow: /internal/',
+    // Filter state. Every browse page writes its filters into the query string
+    // (/?brand=aer, /?airline=…), each one is the home page with a box ticked,
+    // and each canonicalises to "/". Search Console had 1,509 of them filed as
+    // "Alternate page with proper canonical tag" on 2026-12-11 while 2,264
+    // real pages sat in "Discovered - currently not indexed": the crawl was
+    // being spent on addresses that can never be a result. No page here is
+    // addressed by a query string, so the rule costs nothing that should rank.
+    'Disallow: /*?',
     '',
     `Sitemap: ${new URL('sitemap-index.xml', site).href}`,
     '',
