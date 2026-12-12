@@ -5,7 +5,7 @@ import WatchForm from '../../../components/WatchForm.astro';
 import Offers from '../../../components/Offers.astro';
 import Measure from '../../../components/Measure.astro';
 import CarryOn from '../../../components/CarryOn.astro';
-import { bags, bagSlug, bagHref, isIndexable, priceSeries, priceChanges, trackingSince, variantUrls, meta } from '../../../lib/catalog.js';
+import { bags, bagsByCategory, bagSlug, bagHref, isIndexable, priceSeries, priceChanges, trackingSince, variantUrls, meta } from '../../../lib/catalog.js';
 import { hubByCategory } from '../../../lib/hubs.js';
 import { catLabel, featureLabel, sourceLabel } from '../../../lib/labels.js';
 import { SITE_NAME_DISPLAY } from '../../../lib/brand.js';
@@ -36,12 +36,43 @@ const changes = priceChanges(bag);
 // colourway cannot be placed on a page — see variantUrls in lib/catalog.js.
 const wayUrls = variantUrls(bag);
 
-// Related: same brand first, then same category elsewhere. Cheap internal
-// linking, and it is what a reader comparing two packs actually wants.
+/* Related: the nearest sizes in the same category, half from this maker and
+ * half from everyone else.
+ *
+ * This used to be the first eight bags in catalogue order, same brand first.
+ * That is the same eight for every model on a shelf, so a brand with sixty
+ * daypacks sent sixty pages' worth of links to eight of them and none to the
+ * other fifty-two — Search Console's internal-links report showed model pages
+ * with a few dozen links beside thousands with exactly one, the row on their
+ * brand's table. And it was a poor answer for a reader too: the neighbours of
+ * a 20 L daypack are other 20 L daypacks, not whatever sorts first.
+ *
+ * Nearest by volume, so each page links to different bags and the links are
+ * between things a buyer would actually weigh against each other. A bag with
+ * no volume keeps catalogue order, which is all there is to go on.
+ */
+const RELATED_PER_SIDE = 4;
+const nearest = (pool: Bag[], n: number) => {
+  if (bag.volume_l == null) return pool.slice(0, n);
+  const gap = (b: Bag) =>
+    b.volume_l == null ? Infinity : Math.abs(b.volume_l - (bag.volume_l as number));
+  return pool
+    .map((b, i) => ({ b, i, d: gap(b) }))
+    .sort((x, y) => x.d - y.d || x.i - y.i)
+    .slice(0, n)
+    .map((row) => row.b);
+};
+const peers = (bagsByCategory.get(bag.category) ?? []).filter((b) => b.id !== bag.id);
+const ownPeers = nearest(peers.filter((b) => b.brand_slug === bag.brand_slug), RELATED_PER_SIDE);
 const related = [
-  ...bags.filter((b) => b.id !== bag.id && b.brand_slug === bag.brand_slug && b.category === bag.category),
-  ...bags.filter((b) => b.id !== bag.id && b.brand_slug !== bag.brand_slug && b.category === bag.category),
-].slice(0, 8);
+  ...ownPeers,
+  // Whatever this maker could not fill goes to the other makers, so a brand
+  // with one bag in the category still gets eight neighbours.
+  ...nearest(
+    peers.filter((b) => b.brand_slug !== bag.brand_slug),
+    RELATED_PER_SIDE * 2 - ownPeers.length,
+  ),
+];
 
 /* The other capacities this model is sold in.
  *
@@ -98,6 +129,20 @@ const dims = bag.dims_cm ?? [];
 const quantity = (value: number | null | undefined, unitCode: string) =>
   value == null ? undefined : { '@type': 'QuantitativeValue', value, unitCode };
 
+const title = `${bag.brand} ${bag.name} — specs, dimensions & price | ${SITE_NAME_DISPLAY}`;
+// Metric in the meta description regardless of the reader's toggle: this is
+// the crawler-facing copy, it is baked at build time, and the structured data
+// below states CMT too.
+const facts = [
+  fmtVolume(bag.volume_l),
+  fmtDims(bag.dims_cm)?.cm,
+  fmtWeight(bag.weight_g),
+].filter(Boolean).join(', ');
+const description =
+  `${bag.brand} ${bag.name}${facts ? `: ${facts}` : ''}. ` +
+  `${fmtPriceRange(bag.price_min, bag.price_max, bag.currency)} across ${bag.variant_count ?? 0} SKUs. ` +
+  'Specs normalised from the brand’s own product feed, with sources shown.';
+
 // dims_cm is sorted largest-axis-first because brands disagree about ordering,
 // so height/width/depth here is the sorted triple, not a claim about which way
 // up the bag was measured. For carry it is right nearly every time — bags are
@@ -107,6 +152,11 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'Product',
   name: `${bag.brand} ${bag.name}`,
+  // The same sentence the meta description carries, which is built from the
+  // spec table on this page. Google lists `description` as recommended for a
+  // product snippet, and the rule for structured data is that it restates
+  // what a reader can see — this does, figure for figure.
+  description,
   brand: { '@type': 'Brand', name: bag.brand },
   category: catLabel(bag.category),
   url: new URL(bagHref(bag), Astro.site).href,
@@ -133,6 +183,9 @@ const jsonLd = {
             ? 'https://schema.org/InStock'
             : 'https://schema.org/OutOfStock',
           url: bag.url,
+          // We list the price; the maker sells the bag. Said outright so the
+          // offer is not read as ours.
+          seller: { '@type': 'Organization', name: bag.brand },
         },
       }
     : {}),
@@ -148,19 +201,6 @@ const breadcrumbs = {
   ],
 };
 
-const title = `${bag.brand} ${bag.name} — specs, dimensions & price | ${SITE_NAME_DISPLAY}`;
-// Metric in the meta description regardless of the reader's toggle: this is
-// the crawler-facing copy, it is baked at build time, and the structured data
-// below states CMT too.
-const facts = [
-  fmtVolume(bag.volume_l),
-  fmtDims(bag.dims_cm)?.cm,
-  fmtWeight(bag.weight_g),
-].filter(Boolean).join(', ');
-const description =
-  `${bag.brand} ${bag.name}${facts ? `: ${facts}` : ''}. ` +
-  `${fmtPriceRange(bag.price_min, bag.price_max, bag.currency)} across ${bag.variant_count ?? 0} SKUs. ` +
-  'Specs normalised from the brand’s own product feed, with sources shown.';
 ---
 {/* Held out of search results until the model has specs worth arriving for —
     see isIndexable in lib/catalog.js. noindex,follow, not nofollow: the page
@@ -257,7 +297,7 @@ const description =
           <button type="button" data-fav-toggle={bag.id} aria-pressed="false">
             ☆ Save to favourites
           </button>
-          <a href="/?favonly=1">Saved bags →</a>
+          <a href="/?favonly=1" rel="nofollow">Saved bags →</a>
           <p class="savedmsg" data-favmsg role="status" aria-live="polite" hidden></p>
         </div>
 

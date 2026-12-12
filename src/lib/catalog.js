@@ -36,6 +36,16 @@ if (!bags.length) {
   );
 }
 
+/* Every bag by category, in catalogue order. Built once here rather than in the
+ * model page's frontmatter, which runs again for each of ~8,000 pages. */
+/** @type {Map<string, Bag[]>} */
+export const bagsByCategory = new Map();
+for (const bag of bags) {
+  const list = bagsByCategory.get(bag.category);
+  if (list) list.push(bag);
+  else bagsByCategory.set(bag.category, [bag]);
+}
+
 /* Alphabetical order for anything a reader scans as a list: brands, and models
  * within a brand.
  *
