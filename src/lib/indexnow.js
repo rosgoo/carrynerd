@@ -94,7 +94,16 @@ export function indexNow(site) {
           // 200 and 202 are both success; 202 means the key file has not been
           // fetched yet, which is what the first night will say.
           if (res.ok) logger.info(`submitted ${urlList.length} changed URLs (HTTP ${res.status})`);
-          else logger.warn(`endpoint answered HTTP ${res.status} for ${urlList.length} URLs`);
+          else {
+            // The status alone does not say why: 403 covers a key file that
+            // could not be fetched, one that did not match, and a host the
+            // engine has not accepted yet, and the body is where it says which.
+            const why = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
+            logger.warn(
+              `endpoint answered HTTP ${res.status} for ${urlList.length} URLs` +
+                (why ? `: ${why}` : ' (empty body)'),
+            );
+          }
         } catch (err) {
           logger.warn(`could not reach the endpoint: ${err}`);
         }
